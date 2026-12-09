@@ -21,6 +21,7 @@ import java.io.IOException;
  */
 final class TagWriter {
     private static final byte GET_VERSION = 0x60;
+    private static final byte READ = 0x30;
     private static final byte WRITE = (byte) 0xA2;
     private static final int ACK = 0x0A;
     private static final long READ_BACK_BUDGET_MS = 2000;
@@ -52,7 +53,10 @@ final class TagWriter {
             if (!plan.fits(lastPage)) {
                 return error("invalid-plan");
             }
-            for (int i = 0; i < plan.pages.length; i++) {
+            if (TagWritePlan.isMakersTag(readChecked(ultralight, nfcA))) {
+                return error("manufacturer-tag");
+            }
+            for (int i : plan.writeOrder()) {
                 if (ultralight != null) {
                     ultralight.writePage(plan.pages[i], plan.data[i]);
                 } else {
@@ -90,6 +94,21 @@ final class TagWriter {
         } catch (JSONException e) {
             return error("verify-failed");
         }
+    }
+
+    /** Pages 0-31, four per READ, for the maker-tag check. */
+    private static byte[] readChecked(MifareUltralight ultralight, NfcA nfcA) throws IOException {
+        byte[] dump = new byte[TagWritePlan.CHECKED_BYTES];
+        for (int page = 0; page * TagWritePlan.PAGE_BYTES < dump.length; page += 4) {
+            byte[] chunk = ultralight != null
+                    ? ultralight.readPages(page)
+                    : nfcA.transceive(new byte[] {READ, (byte) page});
+            if (chunk == null || chunk.length < 16) {
+                throw new IOException("short read");
+            }
+            System.arraycopy(chunk, 0, dump, page * TagWritePlan.PAGE_BYTES, 16);
+        }
+        return dump;
     }
 
     private static void writeRaw(NfcA nfcA, int page, byte[] data) throws IOException {

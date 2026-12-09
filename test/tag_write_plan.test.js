@@ -92,3 +92,48 @@ test('a read-back matches only when every written page holds what was written', 
     // A dump that stops before a written page cannot confirm it.
     assert.equal(matches(dump, '6:00000000'), 'false');
 });
+
+/** "maker <dump hex>" gives true when the dump is a filament maker's Anycubic tag. */
+function maker(dumpHex) {
+    return runJava(ensureCompiled(), 'TagWritePlan', ['maker', dumpHex]);
+}
+
+/** "order <page:hex>..." gives the pages in the order they are written. */
+function order(...entries) {
+    return runJava(ensureCompiled(), 'TagWritePlan', ['order', ...entries]);
+}
+
+/** 128 bytes (pages 0-31) with an Anycubic record: magic, SKU, speeds. */
+function anycubicDump({ sku = '', speedMin = 0, speedMax = 0 } = {}) {
+    const bytes = Buffer.alloc(128);
+    bytes.set([0x7b, 0x00, 0x65, 0x00], 16);
+    bytes.write(sku, 20, 'ascii');
+    bytes.writeUInt16LE(speedMin, 92);
+    bytes.writeUInt16LE(speedMax, 94);
+    return bytes.toString('hex').toUpperCase();
+}
+
+test("a genuine Anycubic tag (SKU and speeds) is a maker's tag", { skip }, () => {
+    assert.equal(maker(anycubicDump({ sku: 'AHPLVO-107', speedMin: 50, speedMax: 200 })), 'true');
+});
+
+test('an app-written or ACE-RFID tag (no speeds) and a blank tag are not', { skip }, () => {
+    assert.equal(maker(anycubicDump()), 'false');
+    assert.equal(maker(anycubicDump({ sku: 'AHPLPBK-102' })), 'false');
+    assert.equal(maker('00'.repeat(128)), 'false');
+});
+
+test('speeds without a SKU, or without the magic, are not a maker tag', { skip }, () => {
+    assert.equal(maker(anycubicDump({ speedMin: 50 })), 'false');
+    const noMagic = '00'.repeat(16) + '00000000' + anycubicDump({ sku: 'X', speedMin: 50 }).slice(40);
+    assert.equal(maker(noMagic), 'false');
+});
+
+test('a dump too short to show the record cannot be cleared for writing', { skip }, () => {
+    assert.equal(maker('00'.repeat(64)), 'true');
+});
+
+test('page 4, the header, is written last so a torn write leaves no valid header', { skip }, () => {
+    assert.equal(order('4:00000000', '5:00000000', '6:00000000'), '5,6,4');
+    assert.equal(order('7:00000000', '9:00000000'), '7,9');
+});

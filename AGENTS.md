@@ -355,7 +355,7 @@ only puts pages on the chip and reads them back. Feature detection is the presen
   uppercase hex digits, at most 222 entries, no repeats. The shim refuses anything else unposted
   with `invalid-plan` and sends only `page` and `data`. It resolves `{ ok: true, memory }` (the
   read-back, vetted like a read's memory) or `{ ok: false, error }`, with `error` one of
-  `no-session`, `tag-gone`, `busy`, `unsupported-chip`, `invalid-plan`, `write-failed`,
+  `no-session`, `tag-gone`, `busy`, `unsupported-chip`, `manufacturer-tag`, `invalid-plan`, `write-failed`,
   `verify-failed`; any other code becomes `write-failed`.
 - **Only the tag the session just read.** Each stored read also keeps its `Tag` (`writableTag`);
   unlike `latestTag` it survives `consumeTag`, and session start and stop clear it. A different
@@ -366,7 +366,10 @@ only puts pages on the chip and reads them back. Feature detection is the presen
   exception to `UI_THREAD_ACTIONS`.
 - **What `TagWriter` writes:** SAK 0x00 (Type 2) only; `GET_VERSION` must name an NXP NTAG213
   (last user page 39), 215 (129) or 216 (225), else `unsupported-chip`; a plan past the chip's
-  user area is `invalid-plan`. Pages 0-3 and the lock, config and password pages are out of reach,
+  user area is `invalid-plan`. Before the first write it reads pages 0-31 and refuses a filament
+  maker's Anycubic tag (magic, a SKU and a nonzero speed) with `manufacturer-tag`: the API refuses
+  those too, but the plan comes through page script, so native holds the rule itself. Page 4
+  (both formats' header) is written last, so a write cut short leaves no valid-looking header. Pages 0-3 and the lock, config and password pages are out of reach,
   so a write can never lock or password-protect a tag. Writes go through `MifareUltralight` when
   the tag reports it, else raw `0xA2` on NfcA. Then `TagReader.readType2` reads the tag back and
   every written page must match (`verify-failed` otherwise; `tag-gone` when nothing came back).

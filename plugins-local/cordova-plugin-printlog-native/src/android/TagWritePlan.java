@@ -83,6 +83,54 @@ final class TagWritePlan {
         }
     }
 
+    /** Bytes of tag memory, from page 0, that must be read before a write: pages 0-31. */
+    static final int CHECKED_BYTES = 128;
+
+    /**
+     * True when the memory (from page 0) is a filament maker's Anycubic tag, which is never
+     * written: the Anycubic magic at page 4, a SKU (bytes 20-39) and a nonzero speed (bytes
+     * 92-95). Tags this app or ACE-RFID wrote have no speeds. The API refuses these too, but
+     * the plan arrives through page script, so native holds the rule itself. A dump too short
+     * to tell counts as a maker's tag.
+     */
+    static boolean isMakersTag(byte[] dump) {
+        if (dump == null || dump.length < CHECKED_BYTES) {
+            return true;
+        }
+        if (dump[16] != 0x7B || dump[17] != 0x00 || dump[18] != 0x65 || dump[19] != 0x00) {
+            return false;
+        }
+        return anyNonZero(dump, 20, 40) && anyNonZero(dump, 92, 96);
+    }
+
+    private static boolean anyNonZero(byte[] bytes, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (bytes[i] != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Indexes into pages in write order: ascending, except page 4 goes last. Both formats put
+     * their header there (the Anycubic magic, the NDEF TLV), so a write cut short leaves a tag
+     * no reader takes for a finished one.
+     */
+    int[] writeOrder() {
+        int[] order = new int[pages.length];
+        int next = 0;
+        for (int i = 0; i < pages.length; i++) {
+            if (pages[i] != FIRST_PAGE) {
+                order[next++] = i;
+            }
+        }
+        if (pages[0] == FIRST_PAGE) {
+            order[next] = 0;
+        }
+        return order;
+    }
+
     /** True when every page is within a chip whose last user page is lastUserPage. */
     boolean fits(int lastUserPage) {
         return lastUserPage >= FIRST_PAGE && pages[pages.length - 1] <= lastUserPage;
@@ -130,12 +178,17 @@ final class TagWritePlan {
      */
     public static void main(String[] args) {
         String mode = args.length > 0 ? args[0] : "";
+        if ("maker".equals(mode)) {
+            String hex = args.length > 1 ? args[1] : "";
+            System.out.println(isMakersTag(decode(hex)));
+            return;
+        }
         if ("chip".equals(mode)) {
             String hex = args.length > 1 ? args[1] : "";
             System.out.println(lastUserPage(hex.length() % 2 == 0 ? decode(hex) : null));
             return;
         }
-        int from = "plan".equals(mode) ? 1 : 2;
+        int from = "plan".equals(mode) || "order".equals(mode) ? 1 : 2;
         TagWritePlan plan = parseEntries(Arrays.copyOfRange(args, Math.min(from, args.length), args.length));
         if ("plan".equals(mode)) {
             if (plan == null) {
@@ -147,6 +200,12 @@ final class TagWritePlan {
                 }
                 System.out.println("ok " + String.join(",", list));
             }
+        } else if ("order".equals(mode)) {
+            List<String> list = new ArrayList<String>();
+            for (int i : plan.writeOrder()) {
+                list.add(String.valueOf(plan.pages[i]));
+            }
+            System.out.println(String.join(",", list));
         } else if ("fits".equals(mode)) {
             System.out.println(plan != null && plan.fits(Integer.parseInt(args[1])));
         } else if ("matches".equals(mode)) {

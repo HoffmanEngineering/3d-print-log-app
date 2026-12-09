@@ -53,8 +53,8 @@
   var FIRST_WRITE_PAGE = 4;
   var LAST_WRITE_PAGE = 225;
   var WRITE_ERRORS = [
-    'no-session', 'tag-gone', 'busy', 'unsupported-chip', 'invalid-plan', 'write-failed',
-    'verify-failed'
+    'no-session', 'tag-gone', 'busy', 'unsupported-chip', 'manufacturer-tag', 'invalid-plan',
+    'write-failed', 'verify-failed'
   ];
 
   host.addEventListener('message', function (event) {
@@ -382,8 +382,8 @@
     /**
      * Writes pages onto the tag the phone just read (its UID must match), then reads it back.
      * Resolves { ok: true, memory? } with the read-back memory, or { ok: false, error } with
-     * one of no-session, tag-gone, busy, unsupported-chip, invalid-plan, write-failed,
-     * verify-failed. Never rejects for a bad request: it resolves invalid-plan unposted.
+     * one of no-session, tag-gone, busy, unsupported-chip, manufacturer-tag, invalid-plan,
+     * write-failed, verify-failed. Never rejects for a bad request: it resolves invalid-plan unposted.
      */
     writeTag: function (uid, pages) {
       var plan = normalizePages(pages);

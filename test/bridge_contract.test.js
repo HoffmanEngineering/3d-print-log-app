@@ -585,3 +585,10 @@ test('writeTag drops a malformed read-back memory but keeps ok', async () => {
     reply(0, { ok: true, memory: { kind: 'type2', data: 'not base64!' } });
     assert.deepEqual(plain(await pending), { ok: true });
 });
+
+test("writeTag passes native's maker-tag refusal through", async () => {
+    const { bridge, reply } = installShim();
+    const pending = bridge.writeTag('04A23F11', [{ page: 4, data: '00000000' }]);
+    reply(0, { ok: false, error: 'manufacturer-tag' });
+    assert.deepEqual(plain(await pending), { ok: false, error: 'manufacturer-tag' });
+});
