@@ -29,6 +29,7 @@ import com.google.firebase.messaging.FirebaseMessaging;
 
 import org.apache.cordova.CordovaPlugin;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -48,6 +49,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -146,6 +148,27 @@ public class PrintLogNativePlugin extends CordovaPlugin implements PrintLogBridg
 
     /** The latest tag read, as {uid, tech, techs, classicUnsupported?, memory?}. Written on a binder thread, claimed on the UI thread. */
     private final AtomicReference<JSONObject> latestTag = new AtomicReference<>(null);
+
+    /**
+     * The tag behind the latest read, kept for writeTag. Unlike latestTag it survives
+     * consumeTag, because the page writes only after it has claimed and looked up the read.
+     * Cleared when a session starts or stops, so a write never reaches a tag from another screen.
+     */
+    private final AtomicReference<WritableTag> writableTag = new AtomicReference<>(null);
+
+    /** Set while a write is talking to the tag; reads arriving meanwhile are dropped. */
+    private final AtomicBoolean writing = new AtomicBoolean(false);
+
+    private static final class WritableTag {
+        final Tag tag;
+        final String uid;
+
+        WritableTag(Tag tag, String uid) {
+            this.tag = tag;
+            this.uid = uid;
+        }
+    }
+
     // The session's vetted reader config; null reads the UID only (no config, or a hostile one).
     private volatile List<ReaderFormat> readerFormats = null;
 
@@ -482,6 +505,7 @@ public class PrintLogNativePlugin extends CordovaPlugin implements PrintLogBridg
         // A tag left over from an earlier session belongs to a screen that is gone.
         readSession++;
         latestTag.set(null);
+        writableTag.set(null);
         readerFormats = readerFormats(config);
         tagReading = true;
         if (resumed) {
@@ -495,6 +519,7 @@ public class PrintLogNativePlugin extends CordovaPlugin implements PrintLogBridg
         readSession++;
         tagReading = false;
         latestTag.set(null);
+        writableTag.set(null);
         readerFormats = null;
         unregisterNfcStateReceiver();
         applyReaderMode();
@@ -503,6 +528,58 @@ public class PrintLogNativePlugin extends CordovaPlugin implements PrintLogBridg
     @Override
     public JSONObject consumeTag() {
         return latestTag.getAndSet(null);
+    }
+
+    /** Runs on the Cordova thread pool: TagWriter blocks on the tag. */
+    @Override
+    public JSONObject writeTag(String uid, JSONArray pages) {
+        // Only atomics here: this runs on a pool thread, and tagReading is the UI thread's.
+        WritableTag target = writableTag.get();
+        if (target == null || !target.uid.equals(uid)) {
+            return writeError("tag-gone");
+        }
+
+        TagWritePlan plan = null;
+        if (pages != null && pages.length() <= TagWritePlan.MAX_PAGES) {
+            int[] numbers = new int[pages.length()];
+            String[] hex = new String[pages.length()];
+            boolean wellFormed = true;
+            for (int i = 0; i < pages.length() && wellFormed; i++) {
+                JSONObject entry = pages.optJSONObject(i);
+                Object page = entry == null ? null : entry.opt("page");
+                Object data = entry == null ? null : entry.opt("data");
+                wellFormed = page instanceof Integer && data instanceof String;
+                if (wellFormed) {
+                    numbers[i] = (Integer) page;
+                    hex[i] = (String) data;
+                }
+            }
+            plan = wellFormed ? TagWritePlan.parse(numbers, hex) : null;
+        }
+        if (plan == null) {
+            return writeError("invalid-plan");
+        }
+
+        if (!writing.compareAndSet(false, true)) {
+            return writeError("busy");
+        }
+        try {
+            Log.d(TAG, "Writing " + plan.pages.length + " tag pages.");
+            return TagWriter.write(target.tag, plan);
+        } finally {
+            writing.set(false);
+        }
+    }
+
+    private static JSONObject writeError(String code) {
+        JSONObject result = new JSONObject();
+        try {
+            result.put("ok", false);
+            result.put("error", code);
+        } catch (JSONException e) {
+            // Cannot happen for these literals.
+        }
+        return result;
     }
 
     /**
@@ -631,6 +708,10 @@ public class PrintLogNativePlugin extends CordovaPlugin implements PrintLogBridg
      * thread. Nothing from the tag is put into script: the page claims it with consumeTag.
      */
     private void onTagDiscovered(Tag tag, int session) {
+        // A write holds the tag: reading it now would fight the writer for the connection.
+        if (writing.get()) {
+            return;
+        }
         // The same drop rules (and log line) as ever, before anything is signaled.
         if (describeSpoolTag(tag) == null) {
             return;
@@ -660,6 +741,7 @@ public class PrintLogNativePlugin extends CordovaPlugin implements PrintLogBridg
             }
             Log.d(TAG, "Tag read: " + read.optString("tech"));
             latestTag.set(read);
+            writableTag.set(new WritableTag(tag, read.optString("uid")));
 
             WebView view = (WebView) webView.getView();
             buzzForTag(view);
