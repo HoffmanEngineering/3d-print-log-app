@@ -345,6 +345,34 @@ material page's tag field and the Materials list's Scan spool sheet. Design:
   lands after Angular boots, so the UI recomputes "can read tags" on that event. Feature
   detection is the presence of `startTagReading`, never the user agent.
 
+### Writing tags (Android)
+
+The UI writes Anycubic ACE and OpenSpool data onto a blank or app-written NTAG213/215/216. The
+API decides what may be written and encodes it (`POST /api/Filaments/{id}/tag-writes`); native
+only puts pages on the chip and reads them back. Feature detection is the presence of `writeTag`.
+
+- **`writeTag(uid, pages)`** with `pages` `[{ page, data }]`: integer pages 4-225, `data` 8
+  uppercase hex digits, at most 222 entries, no repeats. The shim refuses anything else unposted
+  with `invalid-plan` and sends only `page` and `data`. It resolves `{ ok: true, memory }` (the
+  read-back, vetted like a read's memory) or `{ ok: false, error }`, with `error` one of
+  `no-session`, `tag-gone`, `busy`, `unsupported-chip`, `invalid-plan`, `write-failed`,
+  `verify-failed`; any other code becomes `write-failed`.
+- **Only the tag the session just read.** Each stored read also keeps its `Tag` (`writableTag`);
+  unlike `latestTag` it survives `consumeTag`, and session start and stop clear it. A different
+  UID, or no held tag, is `tag-gone`.
+- **`writeTag` runs on the thread pool**, the one NFC action that does: a full NTAG216 is a
+  couple of hundred round trips. It touches only atomics, and `writing` makes a second write
+  `busy` and drops reads that arrive meanwhile. `spool_tag_rules.test.js` lists it as the pooled
+  exception to `UI_THREAD_ACTIONS`.
+- **What `TagWriter` writes:** SAK 0x00 (Type 2) only; `GET_VERSION` must name an NXP NTAG213
+  (last user page 39), 215 (129) or 216 (225), else `unsupported-chip`; a plan past the chip's
+  user area is `invalid-plan`. Pages 0-3 and the lock, config and password pages are out of reach,
+  so a write can never lock or password-protect a tag. Writes go through `MifareUltralight` when
+  the tag reports it, else raw `0xA2` on NfcA. Then `TagReader.readType2` reads the tag back and
+  every written page must match (`verify-failed` otherwise; `tag-gone` when nothing came back).
+- **`TagWritePlan`** holds those rules with no Android imports; `test/tag_write_plan.test.js`
+  runs it with javac. `TagWriter` is device I/O and has no unit test: test it on a device.
+
 ### On iOS (#32)
 
 Core NFC, in `src/ios/SpoolTagScanner.swift` with the rules in `SpoolTagRulesIOS.swift`.

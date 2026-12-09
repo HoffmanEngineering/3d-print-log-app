@@ -49,6 +49,13 @@
   var MAX_TECH_LENGTH = 64;
   var MAX_MEMORY_DATA = 2800;
   var MAX_UNREADABLE = 16;
+  // Type 2 user pages, NTAG213 to NTAG216; native checks the actual chip again.
+  var FIRST_WRITE_PAGE = 4;
+  var LAST_WRITE_PAGE = 225;
+  var WRITE_ERRORS = [
+    'no-session', 'tag-gone', 'busy', 'unsupported-chip', 'invalid-plan', 'write-failed',
+    'verify-failed'
+  ];
 
   host.addEventListener('message', function (event) {
     var reply;
@@ -216,6 +223,43 @@
     return true;
   }
 
+  /**
+   * The pages to write, as native gets them: { page, data } with nothing else, or null. Only
+   * Type 2 user pages; data is 4 bytes as 8 uppercase hex digits.
+   */
+  function normalizePages(pages) {
+    if (!Array.isArray(pages) || pages.length === 0 ||
+        pages.length > LAST_WRITE_PAGE - FIRST_WRITE_PAGE + 1) {
+      return null;
+    }
+    var result = [];
+    for (var i = 0; i < pages.length; i++) {
+      var entry = pages[i];
+      if (!isPlainObject(entry) || typeof entry.page !== 'number' || entry.page % 1 !== 0 ||
+          entry.page < FIRST_WRITE_PAGE || entry.page > LAST_WRITE_PAGE ||
+          typeof entry.data !== 'string' || !/^[0-9A-F]{8}$/.test(entry.data)) {
+        return null;
+      }
+      result.push({ page: entry.page, data: entry.data });
+    }
+    return result;
+  }
+
+  function normalizeWriteReply(reply) {
+    if (reply.ok !== true) {
+      return {
+        ok: false,
+        error: WRITE_ERRORS.indexOf(reply.error) >= 0 ? reply.error : 'write-failed'
+      };
+    }
+    var result = { ok: true };
+    var memory = normalizeMemory(reply.memory);
+    if (memory) {
+      result.memory = memory;
+    }
+    return result;
+  }
+
   function nfcStatusOf(reply) {
     return NFC_STATUSES.indexOf(reply.nfc) >= 0 ? reply.nfc : 'unsupported';
   }
@@ -333,6 +377,21 @@
 
     openNfcSettings: function () {
       return request('openNfcSettings').then(function () {});
+    },
+
+    /**
+     * Writes pages onto the tag the phone just read (its UID must match), then reads it back.
+     * Resolves { ok: true, memory? } with the read-back memory, or { ok: false, error } with
+     * one of no-session, tag-gone, busy, unsupported-chip, invalid-plan, write-failed,
+     * verify-failed. Never rejects for a bad request: it resolves invalid-plan unposted.
+     */
+    writeTag: function (uid, pages) {
+      var plan = normalizePages(pages);
+      if (typeof uid !== 'string' || !/^[0-9A-F]+$/.test(uid) || uid.length % 2 !== 0 ||
+          uid.length > 64 || !plan) {
+        return Promise.resolve({ ok: false, error: 'invalid-plan' });
+      }
+      return request('writeTag', { uid: uid, pages: plan }).then(normalizeWriteReply);
     },
 
     onTag: function (listener) {

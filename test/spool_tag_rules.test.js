@@ -83,15 +83,22 @@ test('a Classic chip the phone can read, or any other chip, is not flagged', { s
     assert.equal(classicUnsupported('20', NFCA), 'false');
 });
 
-test('every NFC action the shim sends runs on the UI thread', () => {
+test('every NFC action the shim sends runs on the UI thread, except the blocking writeTag', () => {
     const shim = fs.readFileSync(path.join(pluginDir, 'www', 'printlog-native.js'), 'utf8');
     const router = fs.readFileSync(path.join(javaDir, 'PrintLogBridgeRouter.java'), 'utf8');
 
     const pushActions = new Set([
         'requestPushPermission', 'registerForPush', 'unregisterForPush', 'consumePendingTap',
     ]);
+    // Talks to the tag for up to a couple of seconds, so it goes to the thread pool. It reads
+    // no session state the UI thread changes except through atomics.
+    const pooledNfcActions = new Set(['writeTag']);
     const sent = [...shim.matchAll(/request\('(\w+)'/g)].map((m) => m[1]);
-    const nfcActions = [...new Set(sent.filter((a) => !pushActions.has(a)))].sort();
+    for (const action of pooledNfcActions) {
+        assert.ok(sent.includes(action), `the shim no longer sends ${action}`);
+        assert.ok(router.includes(`"${action}".equals(action)`), `router has no branch for ${action}`);
+    }
+    const nfcActions = [...new Set(sent.filter((a) => !pushActions.has(a) && !pooledNfcActions.has(a)))].sort();
 
     const literal = router.match(/UI_THREAD_ACTIONS[\s\S]*?Arrays\.asList\(([\s\S]*?)\)\)\)/);
     assert.ok(literal, 'UI_THREAD_ACTIONS literal not found');

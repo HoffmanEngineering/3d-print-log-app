@@ -520,3 +520,68 @@ test('reports android unless the host says ios', () => {
 test('reads passively on android, so the page never needs scanTag there', () => {
     assert.equal(installShim().bridge.tagReadingMode, 'passive');
 });
+
+// ---- writing tags ----
+
+/** The shim's objects come from another realm: compare them as plain JSON. */
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test('exposes writeTag', () => {
+    assert.equal(typeof installShim().bridge.writeTag, 'function');
+});
+
+test('writeTag posts the UID and pages, and resolves the read-back memory', async () => {
+    const { bridge, posted, reply } = installShim();
+    const pending = bridge.writeTag('04A23F11223380', [{ page: 4, data: '7B006500' }]);
+
+    assert.equal(posted[0].action, 'writeTag');
+    assert.equal(posted[0].uid, '04A23F11223380');
+    assert.deepEqual(posted[0].pages, [{ page: 4, data: '7B006500' }]);
+    reply(0, { ok: true, memory: { kind: 'type2', data: 'ewBlAA==' } });
+
+    assert.deepEqual(plain(await pending), { ok: true, memory: { kind: 'type2', data: 'ewBlAA==' } });
+});
+
+test('writeTag passes known error codes through and folds the rest into write-failed', async () => {
+    const { bridge, reply } = installShim();
+    const gone = bridge.writeTag('04A23F11', [{ page: 4, data: '00000000' }]);
+    const odd = bridge.writeTag('04A23F11', [{ page: 4, data: '00000000' }]);
+
+    reply(0, { ok: false, error: 'tag-gone' });
+    reply(1, { ok: false, error: '<script>' });
+
+    assert.deepEqual(plain(await gone), { ok: false, error: 'tag-gone' });
+    assert.deepEqual(plain(await odd), { ok: false, error: 'write-failed' });
+});
+
+test('writeTag refuses a malformed request without posting it', async () => {
+    const { bridge, posted } = installShim();
+    const bad = [
+        ['04a23f11', [{ page: 4, data: '00000000' }]],
+        ['04A23F1', [{ page: 4, data: '00000000' }]],
+        ['04A23F11', []],
+        ['04A23F11', [{ page: 3, data: '00000000' }]],
+        ['04A23F11', [{ page: 226, data: '00000000' }]],
+        ['04A23F11', [{ page: 4.5, data: '00000000' }]],
+        ['04A23F11', [{ page: 4, data: '0000000' }]],
+        ['04A23F11', [{ page: 4, data: 'zzzzzzzz' }]],
+        ['04A23F11', 'pages'],
+    ];
+    for (const [uid, pages] of bad) {
+        assert.deepEqual(plain(await bridge.writeTag(uid), pages), { ok: false, error: 'invalid-plan' });
+    }
+    assert.equal(posted.length, 0);
+});
+
+test('writeTag sends only page and data, never extra fields', () => {
+    const { bridge, posted } = installShim();
+    bridge.writeTag('04A23F11', [{ page: 4, data: '00000000', extra: 'x' }]);
+    assert.deepEqual(posted[0].pages, [{ page: 4, data: '00000000' }]);
+});
+
+test('writeTag drops a malformed read-back memory but keeps ok', async () => {
+    const { bridge, reply } = installShim();
+    const pending = bridge.writeTag('04A23F11', [{ page: 4, data: '00000000' }]);
+    reply(0, { ok: true, memory: { kind: 'type2', data: 'not base64!' } });
+    assert.deepEqual(plain(await pending), { ok: true });
+});

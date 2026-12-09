@@ -1,5 +1,6 @@
 package com.hoffmanengineering.printlog;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -63,6 +64,15 @@ public class PrintLogBridgeRouter {
 
         /** @return true if some NFC or wireless settings screen was opened. */
         boolean openNfcSettings();
+
+        /**
+         * Writes pages onto the tag the session read last, if its UID is {@code uid}, then reads
+         * it back. Blocking I/O: called on the thread pool.
+         *
+         * @param pages the page's {@code [{page, data}]}, untrusted; the implementation vets it.
+         * @return {@code {ok: true, memory}} or {@code {ok: false, error}}.
+         */
+        JSONObject writeTag(String uid, JSONArray pages);
     }
 
     /**
@@ -144,6 +154,17 @@ public class PrintLogBridgeRouter {
                 reply.put("tag", tag == null ? JSONObject.NULL : tag);
             } else if ("openNfcSettings".equals(action)) {
                 reply.put("ok", actions.openNfcSettings());
+            } else if ("writeTag".equals(action)) {
+                // Not a UI-thread action: it talks to the tag for up to a second or two.
+                JSONObject result = actions.writeTag(
+                        request.optString("uid", ""), request.optJSONArray("pages"));
+                reply.put("ok", result != null && result.optBoolean("ok", false));
+                if (result != null && result.has("error")) {
+                    reply.put("error", result.optString("error"));
+                }
+                if (result != null && result.has("memory")) {
+                    reply.put("memory", result.get("memory"));
+                }
             } else {
                 reply.put("ok", false);
                 reply.put("error", "unknown action");
