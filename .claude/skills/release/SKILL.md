@@ -28,7 +28,7 @@ a version that goes backwards is a real failure, not a cosmetic one.
 |---|---|
 | `config.xml` | the `version` attribute on `<widget>` — the one that matters |
 | `package.json` | the top-level `"version"` field |
-| `CLAUDE.md` | the `**Version:**` line in the Project Overview |
+| `AGENTS.md` | the `**Version:**` line in the Project Overview |
 
 Do **not** touch the `e.g. 1.1.6` placeholder in
 `.github/ISSUE_TEMPLATE/bug-report.yml` — it is an example, not a version.
@@ -39,7 +39,7 @@ Do **not** touch the `e.g. 1.1.6` placeholder in
 
 ```bash
 set -euo pipefail
-cd D:/Development/3d-print-log/print-log-app
+cd "$(git rev-parse --show-toplevel)"
 [ "$(git branch --show-current)" = "main" ] || { echo "not on main"; exit 1; }
 [ -z "$(git status --porcelain | grep -v '^?? ' || true)" ] || { echo "uncommitted changes"; exit 1; }
 git fetch origin --quiet
@@ -91,12 +91,12 @@ npm install --package-lock-only
 ```bash
 grep -n 'version=' config.xml | head -2
 grep -n '"version"' package.json
-grep -n '\*\*Version:\*\*' CLAUDE.md
+grep -n '\*\*Version:\*\*' AGENTS.md
 git diff --stat
 ```
 
 All three must show the new version, and the diff should touch exactly
-`config.xml`, `package.json`, `package-lock.json`, and `CLAUDE.md`. Anything
+`config.xml`, `package.json`, `package-lock.json`, and `AGENTS.md`. Anything
 else in the diff means something went wrong — stop.
 
 ### 5. Land the bump through a pull request
@@ -109,7 +109,7 @@ pull request." Do not try to work around it.
 
 ```bash
 git checkout -b release/vNEW
-git add config.xml package.json package-lock.json CLAUDE.md
+git add config.xml package.json package-lock.json AGENTS.md
 git commit -m "chore: release vNEW"
 git push -u origin release/vNEW
 
@@ -117,7 +117,7 @@ gh pr create --base main --title "chore: release vNEW" \
   --body "Version bump to vNEW (versionCode NEWCODE). Tag is pushed after merge."
 ```
 
-Wait for CI (`build`) to pass on the PR, then merge.
+Wait for CI (`build` and `ios`) to pass on the PR, then merge.
 
 **The merge needs an explicit admin override.** The ruleset requires one
 approving review, and GitHub does not permit approving your own PR. A plain
@@ -166,7 +166,8 @@ gh run list --repo HoffmanEngineering/3d-print-log-app --workflow=release.yml --
 ```
 
 Give them the run URL and say plainly that it is waiting for their approval.
-Offer to approve it via the API if they would rather not click through:
+Leave the approval to them: don't approve it yourself or offer to. Only if they
+explicitly ask you to approve this release, use the API:
 
 ```bash
 RUN_ID=<from above>
