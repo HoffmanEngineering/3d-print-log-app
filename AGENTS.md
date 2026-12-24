@@ -42,7 +42,8 @@ GitHub Actions. There is no Azure DevOps remote.
 **Cutting a release:** push a `v*` tag, then approve the pending deployment. The
 release job runs in the `production` environment, which has a required reviewer,
 so it waits at "Waiting" until approved — that is the human gate in front of the
-signing key, not a hang.
+signing key, not a hang. An agent leaves that approval to the user unless they explicitly
+ask it to approve that release.
 
 Signing secrets live on the `production` environment, not the repository:
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
@@ -85,9 +86,9 @@ tag be pushed.
 
 **Allowed Navigation Domains (config.xml):**
 
-- https://www.3dprintlog.com/*
-- https://_.auth0.com/_
-- https://_.google.com/_
+- `https://www.3dprintlog.com/*`
+- `https://*.auth0.com/*`
+- `https://*.google.com/*`
 
 ## Key Files
 
@@ -104,7 +105,7 @@ tag be pushed.
 
 - Android build uses Gradle with AndroidX enabled
 - Release builds require signing with AndroidKeyStore/KeyStore.jks
-- User agent is overridden to "Mozilla/5.0 Google" for Google login compatibility
+- User agent is overridden to a string starting "Mozilla/5.0 Google" for Google login compatibility. The full per-platform values are the `OverrideUserAgent` preferences in `config.xml`, and the UI matches them exactly (see below).
 - `platforms/android/` is generated — changes there are lost on `cordova platform remove/add`. Use `config.xml`, hooks, or plugins for persistent changes.
 - Cordova Android 15.1 handles native camera and microphone permission requests for `getUserMedia()` upstream.
 - The `before_compile` hook (`hooks/before_compile/patch_camera_permission.js`) retains the file-input path: it wraps `onShowFileChooser` so `<input type="file" capture="environment">` requests CAMERA runtime permission before opening the chooser. The original body is extracted to `showFileChooserImpl(callback, params, allowCapture)`. If permission is denied, the chooser still opens without the camera option.
@@ -294,7 +295,7 @@ material page's tag field and the Materials list's Scan spool sheet. Design:
   sends the broadcast from its own UID, not the system's, so a `RECEIVER_NOT_EXPORTED`
   receiver never hears it. Every `nfcStatus` call also re-applies reader mode as a backstop.
   Reader mode also pauses tap-to-pay while it is on.
-- **The five NFC actions run on the UI thread, in posting order.** Push actions go to
+- **The NFC actions run on the UI thread, in posting order.** Push actions go to
   `cordova.getThreadPool()`, which is multi-threaded, so a `stopTagReading` sent just before a
   `startTagReading` (one screen closing as another opens) could run last there and leave the
   reader off. `PrintLogBridgeRouter.UI_THREAD_ACTIONS` is the one list of them, and
@@ -311,7 +312,7 @@ material page's tag field and the Materials list's Scan spool sheet. Design:
 - **Memory reading is opt-in per session.** `startTagReading(config)` takes the reader config
   the UI fetched from the API (`GET /api/FilamentTags/reader-config`, shape
   `{ formats: [{ id, scheme, params }] }`); `null`, a missing config or a rejected one means
-  UID-only, exactly as 1.3.0. The shim only forwards a plain object with a `formats` array of
+  UID-only. The shim only forwards a plain object with a `formats` array of
   at most 8; the plugin takes string `id`/`scheme`/`params` (at most 16 params; more than 8
   formats rejects the whole config), and `ReaderConfig.format` re-validates each format: id
   `^[a-z0-9-]{1,50}$`, the two schemes (`hmac-sha256-sector`, `hkdf-sha256-sectors`), values at
@@ -406,9 +407,9 @@ Spool Tags), untested on a device.
 
 ## Companion UI Repository
 
-The web UI lives in the `print-log-ui` repo (Angular). When both repos need coordinated changes:
+The web UI lives in the `3d-print-log-ui` repo (Angular). When both repos need coordinated changes:
 
-- The UI worktree for in-progress feature work is at `../print-log-ui/.worktrees/<branch-name>/`
+- The UI worktree for in-progress feature work is at `../3d-print-log-ui/.worktrees/<branch-name>/`
 - The UI repo is on GitHub at `HoffmanEngineering/3d-print-log-ui` (it also retains an `azure` remote)
 - The UI exposes `isCordova` (from `src/app/core/utils/platform`) on components that need Cordova-specific behavior
 - Use `capture="environment"` on hidden file inputs to let Android's native chooser offer Camera/Files — no need for a custom mat-menu

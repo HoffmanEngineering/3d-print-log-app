@@ -9,6 +9,9 @@ node_modules/
 
 # Signing config (contains keystore passwords)
 build.json
+*.jks
+*.keystore
+AndroidKeyStore/
 
 # Firebase Android config. Not a secret in the credential sense, but it identifies the
 # Firebase project, so it is injected in CI from GOOGLE_SERVICES_JSON_BASE64 exactly the
