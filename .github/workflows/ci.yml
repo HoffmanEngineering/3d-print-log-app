@@ -93,6 +93,17 @@ jobs:
             exit 1
           fi
 
+      # The Gradle distribution and every library the build downloads. platforms/ is generated in
+      # the next step, so the key is what decides its contents: the Cordova and plugin versions.
+      - name: Cache Gradle downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('app/package-lock.json', 'app/config.xml', 'app/plugins-local/**/*.gradle', 'app/plugins-local/**/plugin.xml') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Add Android platform
         run: npx cordova platform add android@15.1.0
 
