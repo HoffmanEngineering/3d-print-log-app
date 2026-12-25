@@ -1,6 +1,7 @@
 ---
 name: release
 description: Cut a release of the 3D Print Log Android app - bump the version in all three files, commit, tag, and push so the release workflow builds a signed AAB. Use when the user says /release, "cut a release", "ship a new version", or "bump the version".
+disable-model-invocation: true
 ---
 
 # Cut a release
