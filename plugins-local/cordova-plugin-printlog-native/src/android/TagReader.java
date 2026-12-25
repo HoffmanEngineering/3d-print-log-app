@@ -217,8 +217,9 @@ final class TagReader {
     /**
      * READ (0x30) over raw NfcA, four pages at a time from page 0. Raw NfcA rather than
      * MifareUltralight because some spool chips answer Type 2 reads without that tech.
+     * Package-visible: TagWriter reads a tag back with it after writing.
      */
-    private static JSONObject readType2(NfcA nfcA, long deadline) {
+    static JSONObject readType2(NfcA nfcA, long deadline) {
         PageDump dump = new PageDump(TYPE2_MAX_BYTES);
         try {
             nfcA.connect();
