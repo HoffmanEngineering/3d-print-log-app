@@ -149,5 +149,14 @@ jobs:
       - name: Add iOS platform
         run: npx cordova platform add ios@8.1.1
 
+      # Swift Package Manager's own download cache. Xcode otherwise fetches Firebase's packages
+      # and prebuilt frameworks again on every run, about half of the build step.
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('package-lock.json', 'plugins-local/**/Package.swift') }}
+          restore-keys: swiftpm-${{ runner.os }}-
+
       - name: Build for the simulator
         run: npx cordova build ios --emulator
