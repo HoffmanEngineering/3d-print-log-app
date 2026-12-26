@@ -150,4 +150,6 @@ jobs:
         run: npx cordova platform add ios@8.1.1
 
       - name: Build for the simulator
-        run: npx cordova build ios --emulator
+        # The default destination is generic, which compiles everything twice (arm64 and x86_64).
+        # Nobody runs this build, so the runner's own architecture is enough to catch a break.
+        run: npx cordova build ios --emulator --buildFlag="ARCHS=arm64"
