@@ -19,6 +19,10 @@ AndroidKeyStore/
 # fails at :app:processDebugGoogleServices.
 google-services.json
 
+# The iOS equivalent, injected from GOOGLE_SERVICE_INFO_PLIST_BASE64, and Apple API/APNs keys.
+GoogleService-Info.plist
+*.p8
+
 # Git worktrees
 .worktrees/
 

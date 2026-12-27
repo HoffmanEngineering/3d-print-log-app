@@ -1,0 +1,150 @@
+name: iOS TestFlight
+
+# Started by hand (Actions > iOS TestFlight > Run workflow), separately from release.yml: a v*
+# tag ships Android, and iOS has not shipped yet. The secrets it needs are listed in
+# docs/ios-testflight-setup.md.
+on:
+  workflow_dispatch:
+  # Changes to the archive steps are checked on the PR, without any secret or Apple account.
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-testflight.yml'
+      - 'scripts/ios/**'
+
+permissions:
+  contents: read
+
+jobs:
+  archive-check:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - run: npm ci
+
+      # No GoogleService-Info.plist here, so firebasex's placeholder is built in.
+      - name: Build and check the archive
+        run: scripts/ios/archive.sh "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+
+      - name: TEMP altool help
+        run: xcrun altool --help 2>&1 | grep -iE -A4 "upload-(app|package)|api-?key|api-?issuer|p8" || true
+
+  testflight:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    # Holds the Apple secrets, behind the same approval as the Android signing key.
+    environment: production
+
+    env:
+      # TestFlight refuses a build number it has already seen, so a re-run needs a new one:
+      # the attempt is part of it.
+      BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that every secret is set
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          missing=0
+          for name in APPLE_TEAM_ID APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID \
+                      APP_STORE_CONNECT_PRIVATE_KEY GOOGLE_SERVICE_INFO_PLIST_BASE64; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set on the production environment"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - run: npm ci
+
+      # firebasex copies this from the project root into the app. Without it the app would be
+      # built with firebasex's placeholder, which compiles but can never receive push.
+      - name: Write GoogleService-Info.plist
+        env:
+          PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          printf '%s' "$PLIST_B64" | base64 -d > GoogleService-Info.plist
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' GoogleService-Info.plist)
+          [ "$bundle" = "com.hoffmanengineering.printlog" ] \
+            || { echo "::error::GoogleService-Info.plist is for '$bundle'"; exit 1; }
+
+      - name: Build the archive
+        run: |
+          scripts/ios/archive.sh "$BUILD_NUMBER"
+          app=$(find platforms/ios/App.xcarchive/Products/Applications -maxdepth 1 -name '*.app')
+          for key in GOOGLE_APP_ID GCM_SENDER_ID; do
+            [ "$(/usr/libexec/PlistBuddy -c "Print :$key" "$app/GoogleService-Info.plist")" = \
+              "$(/usr/libexec/PlistBuddy -c "Print :$key" GoogleService-Info.plist)" ] \
+              || { echo "::error::the app was built with a different GoogleService-Info.plist"; exit 1; }
+          done
+
+      # Written only now, so npm packages and build scripts never run with the key on disk.
+      - name: Write the App Store Connect key
+        env:
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+        run: |
+          umask 077
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$PRIVATE_KEY" > ~/.appstoreconnect/private_keys/AuthKey_"$KEY_ID".p8
+
+      # Apple holds the distribution certificate and signs with it (cloud signing), so there is
+      # no certificate or provisioning profile to store or renew.
+      - name: Sign for the App Store
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          options="$RUNNER_TEMP/exportOptions.plist"
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert destination -string export "$options"
+          plutil -insert signingStyle -string automatic "$options"
+          plutil -insert teamID -string "$TEAM_ID" "$options"
+          # Otherwise Xcode may replace the build number with one of its own.
+          plutil -insert manageAppVersionAndBuildNumber -bool NO "$options"
+          xcodebuild -exportArchive \
+            -archivePath platforms/ios/App.xcarchive \
+            -exportOptionsPlist "$options" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+
+      - name: Check the signed app
+        run: |
+          unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/ipa"
+          scripts/ios/verify-app.sh "$RUNNER_TEMP"/ipa/Payload/*.app "$BUILD_NUMBER"
+
+      - name: Upload to TestFlight
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          xcrun altool --upload-app --type ios --file "$RUNNER_TEMP"/export/*.ipa \
+            --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+          echo "Build $BUILD_NUMBER uploaded. It shows in TestFlight once Apple finishes processing it." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up signing material
+        if: always()
+        run: rm -rf ~/.appstoreconnect/private_keys GoogleService-Info.plist
