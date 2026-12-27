@@ -38,6 +38,7 @@ GitHub Actions. There is no Azure DevOps remote.
 | ------------------------------- | ------------------- | -------------------------------------------------------------- |
 | `.github/workflows/ci.yml`      | push / PR to `main` | Unsigned debug APK, uploaded as an artifact (14-day retention); an unsigned iOS simulator build (`ios` job, not uploaded) |
 | `.github/workflows/release.yml` | push of a `v*` tag  | Signed AAB attached to a GitHub Release                        |
+| `.github/workflows/ios-testflight.yml` | run by hand on `main` | Signed iOS build uploaded to TestFlight; needs the `production` approval. On PRs that touch it, only the secret-free archive check runs |
 
 **Cutting a release:** push a `v*` tag, then approve the pending deployment. The
 release job runs in the `production` environment, which has a required reviewer,
@@ -378,10 +379,15 @@ builds on GitHub's macOS runners, which are free only because this repo is publi
 
 What exists today is CI's `ios` job: a fresh `cordova platform add ios@8.1.1` and an
 unsigned `cordova build ios --emulator`, after compiling and running the Swift bridge
-router's tests. Signing and TestFlight upload (#28) are not built yet. The native plugin
+router's tests. `ios-testflight.yml` signs a build and uploads it to TestFlight (#28); its
+secrets are in `docs/ios-testflight-setup.md`. The native plugin
 has an iOS side for push, taps and spool tags ("On iOS" under Push Notifications and NFC
 Spool Tags), untested on a device.
 
+- **The archive is ad-hoc signed, then exported with Apple's cloud signing**
+  (`scripts/ios/archive.sh`). Letting xcodebuild sign the archive needs a development profile,
+  which needs a registered device. Dropping the ad-hoc step loses the push and NFC entitlements
+  without an error; `scripts/ios/verify-app.sh` checks for them.
 - **Plugins come in through Swift Package Manager, not CocoaPods.** cordova-ios 8 links
   any plugin that ships a `Package.swift` (firebasex does) into
   `platforms/ios/packages/cordova-ios-plugins`, so an empty Podfile is normal.
@@ -392,9 +398,10 @@ Spool Tags), untested on a device.
   rewrites the plugins package's platform only in its `.iOS(.vNN)` form, but create writes
   `.iOS("NN.0")`, so a later prepare never updates it. Locally, after changing it,
   `cordova platform rm ios` and add it again. CI always adds fresh.
-- **No `GoogleService-Info.plist` is needed to compile.** firebasex-core ships a
-  placeholder and only warns. A build that should receive push needs the real one,
-  injected from a secret the way `google-services.json` is.
+- **No `GoogleService-Info.plist` is needed to compile**, and then the app has none:
+  firebasex-core's placeholder is not bundled, it only warns. A build that should receive
+  push needs the real one in the project root, injected from a secret the way
+  `google-services.json` is. The TestFlight PR check uses a dummy from `.github/ci/`.
 - `cordova platform add ios` runs on Linux and Windows too, which is enough to inspect
   the generated Xcode project and `App-Info.plist`. Only the build needs macOS.
 - Permission descriptions and `ITSAppUsesNonExemptEncryption` live in `config.xml`'s

@@ -142,4 +142,4 @@ then delete the old key from **Google Cloud console → IAM & Admin → Service 
 - **Enabling the FCM v1 API by hand** — it is on by default for projects created since 2023.
   If sends fail with `SENDER_ID_MISMATCH` or a 403 mentioning the API, check
   **Google Cloud console → APIs & Services** for *Firebase Cloud Messaging API*.
-- **APNs keys** — iOS has never been built or shipped in this repo.
+- **APNs keys**, for Android. iOS does need one: see `docs/ios-testflight-setup.md`.
