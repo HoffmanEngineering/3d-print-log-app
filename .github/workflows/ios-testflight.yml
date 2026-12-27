@@ -29,7 +29,10 @@ jobs:
 
       - run: npm ci
 
-      # No GoogleService-Info.plist here, so firebasex's placeholder is built in.
+      # A dummy file, to prove that the real one gets into the app the same way.
+      - name: Write a placeholder GoogleService-Info.plist
+        run: cp .github/ci/GoogleService-Info.placeholder.plist GoogleService-Info.plist
+
       - name: Build and check the archive
         run: scripts/ios/archive.sh "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
 
@@ -75,8 +78,8 @@ jobs:
 
       - run: npm ci
 
-      # firebasex copies this from the project root into the app. Without it the app would be
-      # built with firebasex's placeholder, which compiles but can never receive push.
+      # firebasex copies this from the project root into the app. Without it the app compiles but
+      # can never receive push.
       - name: Write GoogleService-Info.plist
         env:
           PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
@@ -87,14 +90,7 @@ jobs:
             || { echo "::error::GoogleService-Info.plist is for '$bundle'"; exit 1; }
 
       - name: Build the archive
-        run: |
-          scripts/ios/archive.sh "$BUILD_NUMBER"
-          app=$(find platforms/ios/App.xcarchive/Products/Applications -maxdepth 1 -name '*.app')
-          for key in GOOGLE_APP_ID GCM_SENDER_ID; do
-            [ "$(/usr/libexec/PlistBuddy -c "Print :$key" "$app/GoogleService-Info.plist")" = \
-              "$(/usr/libexec/PlistBuddy -c "Print :$key" GoogleService-Info.plist)" ] \
-              || { echo "::error::the app was built with a different GoogleService-Info.plist"; exit 1; }
-          done
+        run: scripts/ios/archive.sh "$BUILD_NUMBER"
 
       # Written only now, so npm packages and build scripts never run with the key on disk.
       - name: Write the App Store Connect key

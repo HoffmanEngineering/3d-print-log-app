@@ -398,9 +398,10 @@ Spool Tags), untested on a device.
   rewrites the plugins package's platform only in its `.iOS(.vNN)` form, but create writes
   `.iOS("NN.0")`, so a later prepare never updates it. Locally, after changing it,
   `cordova platform rm ios` and add it again. CI always adds fresh.
-- **No `GoogleService-Info.plist` is needed to compile.** firebasex-core ships a
-  placeholder and only warns. A build that should receive push needs the real one,
-  injected from a secret the way `google-services.json` is.
+- **No `GoogleService-Info.plist` is needed to compile**, and then the app has none:
+  firebasex-core's placeholder is not bundled, it only warns. A build that should receive
+  push needs the real one in the project root, injected from a secret the way
+  `google-services.json` is. The TestFlight PR check uses a dummy from `.github/ci/`.
 - `cordova platform add ios` runs on Linux and Windows too, which is enough to inspect
   the generated Xcode project and `App-Info.plist`. Only the build needs macOS.
 - Permission descriptions and `ITSAppUsesNonExemptEncryption` live in `config.xml`'s

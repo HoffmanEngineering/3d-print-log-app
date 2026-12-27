@@ -10,6 +10,8 @@
 # archive's signature, so exporting a plain unsigned archive gives a build that installs and
 # runs but silently has no push and no NFC.
 #
+# Needs GoogleService-Info.plist in the project root.
+#
 # Usage: scripts/ios/archive.sh <build number>
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -40,3 +42,10 @@ fi
 codesign --force --sign - --entitlements "$ENTITLEMENTS" "$APP"
 
 scripts/ios/verify-app.sh "$APP" "$BUILD_NUMBER"
+
+# firebasex adds its own keys to the copy in the app, so compare the ones that pick the project.
+for key in GOOGLE_APP_ID GCM_SENDER_ID; do
+  want=$(/usr/libexec/PlistBuddy -c "Print :$key" GoogleService-Info.plist)
+  got=$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/GoogleService-Info.plist")
+  [ "$want" = "$got" ] || { echo "error: the app has a different GoogleService-Info.plist" >&2; exit 1; }
+done
